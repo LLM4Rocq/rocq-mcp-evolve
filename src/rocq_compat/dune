@@ -1,0 +1,20 @@
+; Version shims over the Rocq runtime API. [rocq_compat.ml] is generated from
+; the installed runtime's [Coq_config.version], so one source tree builds
+; against every supported rocq-runtime.
+
+(executable
+ (name gen_compat)
+ (modules gen_compat)
+ (libraries rocq-runtime.config))
+
+(rule
+ (target rocq_compat.ml)
+ (action
+  (with-stdout-to
+   %{target}
+   (run %{exe:gen_compat.exe}))))
+
+(library
+ (name rocq_compat)
+ (modules rocq_compat)
+ (libraries rocq-runtime.printing rocq-runtime.vernac))

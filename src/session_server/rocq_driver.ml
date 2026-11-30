@@ -239,7 +239,7 @@ let render_goals (st : Vernacstate.t) =
   | Some stk ->
       Vernacstate.unfreeze_full_state st;
       let p = Declare.Proof.get (Vernacstate.LemmaStack.get_top stk) in
-      Pp.string_of_ppcmds (Printer.pr_open_subgoals p)
+      Pp.string_of_ppcmds (Rocq_compat.pr_open_subgoals p)
 
 (* (n focused goals, first-goal conclusion collapsed to one line) *)
 let goal_digest (st : Vernacstate.t) =

@@ -47,6 +47,32 @@ let base_path =
   if Sys.file_exists opam_bin then opam_bin ^ ":/usr/bin:/bin"
   else (try Sys.getenv "PATH" with Not_found -> "/usr/bin:/bin")
 
+(* Rocq >= 9.3 is built -relocatable by opam: an executable embedding the
+   runtime looks for the prelude in <exe dir>/../lib/coq, which does not hold
+   for binaries run from _build/. Hand the server the real coqlib explicitly:
+   the inherited ROCQLIB if any, else what the installed `rocq` reports.
+   Harmless with the non-relocatable 9.1/9.2 builds. *)
+let rocqlib =
+  match Sys.getenv_opt "ROCQLIB" with
+  | Some v -> Some v
+  | None -> (
+      try
+        let ic =
+          Unix.open_process_in
+            ("PATH=" ^ Filename.quote base_path ^ " rocq c -where 2>/dev/null")
+        in
+        let line = try Some (String.trim (input_line ic)) with End_of_file -> None in
+        match Unix.close_process_in ic, line with
+        | Unix.WEXITED 0, Some l when l <> "" -> Some l
+        | _ -> None
+      with _ -> None)
+
+(* environment common to every spawned server/daemon *)
+let base_env =
+  ("PATH=" ^ base_path)
+  :: ("HOME=" ^ (try Sys.getenv "HOME" with Not_found -> "/tmp"))
+  :: (match rocqlib with Some l -> [ "ROCQLIB=" ^ l ] | None -> [])
+
 let exe name = Filename.concat repo_root ("_build/default/" ^ name)
 
 let session_exe = exe "src/session_server/rocq_agent_session.exe"
@@ -83,10 +109,7 @@ let spawn_server ~(env : (string * string) list) (path : string) : server =
   let in_read, in_write = Unix.pipe () in
   let out_read, out_write = Unix.pipe () in
   let full_env =
-    Array.of_list
-      (("PATH=" ^ base_path)
-       :: ("HOME=" ^ (try Sys.getenv "HOME" with Not_found -> "/tmp"))
-       :: List.map (fun (k, v) -> k ^ "=" ^ v) env)
+    Array.of_list (base_env @ List.map (fun (k, v) -> k ^ "=" ^ v) env)
   in
   let pid =
     Unix.create_process_env path [| path |] full_env in_read out_write
