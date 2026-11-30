@@ -14,7 +14,7 @@
  (depends
   (ocaml (and (>= 4.14) (or (< 5.0) (>= 5.3))))
   dune
-  (rocq-runtime (and (>= 9.1) (< 9.3)))
+  (rocq-runtime (and (>= 9.1) (< 9.4)))
   memprof-limits
   rocq-stdlib
   yojson)

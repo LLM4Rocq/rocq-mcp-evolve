@@ -37,11 +37,11 @@ let spawn_daemon ~task_file ~workdir ~sock_path : daemon =
   in
   let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
   let env =
-    [| "PATH=" ^ H.base_path;
-       "HOME=" ^ (try Sys.getenv "HOME" with Not_found -> "/tmp");
-       "ROCQ_TASK_FILE=" ^ task_file;
-       "ROCQ_WORKDIR=" ^ workdir;
-       "ROCQ_SOCKET=" ^ sock_path |]
+    Array.of_list
+      (H.base_env
+       @ [ "ROCQ_TASK_FILE=" ^ task_file;
+           "ROCQ_WORKDIR=" ^ workdir;
+           "ROCQ_SOCKET=" ^ sock_path ])
   in
   let pid =
     Unix.create_process_env H.daemon_exe [| H.daemon_exe |] env devnull err_fd

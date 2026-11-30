@@ -26,4 +26,5 @@
   rocq-runtime.gramlib
   rocq-runtime.coqargs
   rocq-runtime.sysinit
-  rocq-runtime.vernac))
+  rocq-runtime.vernac
+  rocq_compat))
