@@ -26,6 +26,14 @@ The agent calls `open` on a file (optionally with a theorem name), works the pro
 
 See [MCP configuration](CONFIGURATION.md) for client setup, timeouts and proof-state rendering.
 
+### Using Nix
+
+Build with `nix build`, run with `nix run`, and enter the development shell with `nix develop`.
+
+Like other Nix packages that embed Rocq, the server finds Stdlib and your project's libraries through `ROCQPATH`, so start it from a shell that provides them, such as your project's development shell.
+
+The default toolchain is Rocq 9.2 with OCaml 5.5. The package accepts `.override { rocq-core = myRocq; }` to select another toolchain.
+
 ## The tools
 
 | tool                   | what it does                                                                                        |
