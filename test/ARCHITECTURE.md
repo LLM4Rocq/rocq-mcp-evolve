@@ -151,6 +151,14 @@ No mocking, no unit tests, no network. Time budget hard cap: any single suite > 
 - **A14 build tool (A33/A36)**: whole-file multi-error diagnosis (broken
   lemma FIRST in the fixture — also the A36 regression: open must reach and
   prove theorems past earlier broken proofs).
+- **A15 open with section `Let`s**: `open` recognises every statement that
+  starts a proof (not only Lemma/Theorem/...): a broken `Let` proof is
+  Admitted like a broken `Lemma` one, and a `Let` can be the target.
+- **A16 build with section `Let`s**: `build` reports a broken `Let` by
+  name and Admits it, so a later broken proof is reported too.
+- **A17 build after failed statements**: after a command fails outside a
+  proof, `build` skips only the proof sentences left over from it (as
+  classified by Rocq) and resumes at the next command.
 - **B4-B6 contention/conflict pack**: double-focus refusal (ownership
   guard), concurrent mutating writes from parallel threads, trunk-mutation-
   under-branch (conclusion-digest renumbering exercised).

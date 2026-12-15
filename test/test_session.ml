@@ -437,6 +437,136 @@ let a14 () =
   check (contains r3 "PROOF COMPLETE") (name ^ ": b14_h2 proves after build");
   close s
 
+(* ---- A15 open past/at section `Let`s --------------------------------- *)
+let a15 () =
+  let name = "A15 open with Let" in
+  (* `open` must recognise every statement that starts a proof, not only
+     Lemma/Theorem/...: a broken `Let` proof is Admitted like a broken
+     `Lemma` one, and a `Let` can itself be the target. a15_lem (broken
+     Lemma) keeps the existing Lemma behaviour covered in the same file. *)
+  let wd = tmpdir "sessA15" in
+  let file = Filename.concat wd "sec.v" in
+  write_file file
+    "Section S.\n\
+     Variable n : nat.\n\
+     Lemma a15_lem : n + 0 = n. Proof. reflexivity. Qed.\n\
+     Let a15_bad : n + 0 + 0 = n. Proof. reflexivity. Qed.\n\
+     Let a15_ok : 0 + n = n. Proof. reflexivity. Qed.\n\
+     Lemma a15_c : n + 0 + 0 + 0 = n. Proof. Admitted.\n\
+     End S.\n";
+  let s =
+    spawn_server
+      ~env:
+        [ ("ROCQ_WORKDIR", wd);
+          ("ROCQ_ENABLE_TOOLS", "open,step");
+          ("ROCQ_EXEMPLARS", "0") ]
+      session_exe
+  in
+  initialize s;
+  let open_thm t =
+    call s ~name:"open"
+      ~args:(`Assoc [ ("file", `String file); ("theorem", `String t) ])
+  in
+  (* 1. a Lemma after a broken Lemma AND a broken Let: both are Admitted *)
+  let r1 = open_thm "a15_c" in
+  check (contains r1 "proving a15_c")
+    (name ^ ": opens a15_c past a broken Let (Let auto-Admitted)");
+  let r2 = step s "Proof. now rewrite <- !plus_n_O. Qed." in
+  check (contains r2 "PROOF COMPLETE") (name ^ ": a15_c proves after the admitted Let");
+  (* 2. a correct Let is found by name *)
+  let r3 = open_thm "a15_ok" in
+  check (contains r3 "proving a15_ok") (name ^ ": opens the correct Let a15_ok by name");
+  (* 3. the broken Let itself is a reachable target *)
+  let r4 = open_thm "a15_bad" in
+  check (contains r4 "proving a15_bad") (name ^ ": opens the broken Let a15_bad by name");
+  let r5 = step s "Proof. now rewrite <- !plus_n_O. Qed." in
+  check (contains r5 "PROOF COMPLETE") (name ^ ": a15_bad proves once opened");
+  (* 4. existing Lemma behaviour unchanged: the broken Lemma is still a target *)
+  let r6 = open_thm "a15_lem" in
+  check (contains r6 "proving a15_lem") (name ^ ": opens the broken Lemma a15_lem by name");
+  close s
+
+(* ---- A16 build with section `Let`s ----------------------------------- *)
+let a16 () =
+  let name = "A16 build with Let" in
+  (* like A15 for `build`: the broken `Let` a16_bad is reported by name and
+     Admitted, so the later broken Lemma a16_late is reported too and
+     a16_use (which uses a16_bad) still checks *)
+  let wd = tmpdir "sessA16" in
+  let file = Filename.concat wd "sec.v" in
+  write_file file
+    "Section S.\n\
+     Variable n : nat.\n\
+     Let a16_bad : n + 0 = n. Proof. reflexivity. Qed.\n\
+     Let a16_ok : 0 + n = n. Proof. reflexivity. Qed.\n\
+     Lemma a16_late : n + 0 + 0 = n. Proof. reflexivity. Qed.\n\
+     Lemma a16_use : n + 0 = n. Proof. exact a16_bad. Qed.\n\
+     End S.\n";
+  let s =
+    spawn_server
+      ~env:
+        [ ("ROCQ_WORKDIR", wd);
+          ("ROCQ_ENABLE_TOOLS", "build");
+          ("ROCQ_EXEMPLARS", "0") ]
+      session_exe
+  in
+  initialize s;
+  let r = call s ~name:"build" ~args:(`Assoc [ ("file", `String file) ]) in
+  check (contains r "2 hole(s)") (name ^ ": exactly two holes");
+  check (contains r "- a16_bad: proof fails")
+    (name ^ ": broken Let a16_bad reported by name");
+  check (contains r "Admitted — dependents still checked")
+    (name ^ ": a16_bad admitted so later blocks keep checking");
+  check (contains r "- a16_late: proof fails")
+    (name ^ ": the later broken Lemma a16_late is reported too");
+  check (contains r "2 block(s) OK") (name ^ ": a16_ok and a16_use check");
+  close s
+
+(* ---- A17 build resumes after a failed statement ---------------------- *)
+let a17 () =
+  let name = "A17 build after failed statements" in
+  (* when a STATEMENT (or any command outside a proof) fails, build skips
+     only the proof sentences left over from it (classified by Rocq) and
+     resumes at the next command: the correct Let, the Definition used
+     later and the Lemma right after a broken Definition are all checked *)
+  let wd = tmpdir "sessA17" in
+  let file = Filename.concat wd "sec.v" in
+  write_file file
+    "Section S.\n\
+     Variable n : nat.\n\
+     Lemma b17 : n + undefined_x = n.\n\
+     Proof. intros. reflexivity. Qed.\n\
+     Let a17_ok : 0 + n = n. Proof. reflexivity. Qed.\n\
+     Definition a17_two := 2.\n\
+     Lemma a17_bad : a17_two = 3. Proof. reflexivity. Qed.\n\
+     Definition d17 := undefined_y.\n\
+     Lemma a17_after : a17_two = 2. Proof. reflexivity. Qed.\n\
+     Lemma b17p : undefined_z = 0.\n\
+     Proof (eq_refl 0).\n\
+     Lemma a17_last : n + 0 = n. Proof. now rewrite <- plus_n_O. Qed.\n\
+     End S.\n";
+  let s =
+    spawn_server
+      ~env:
+        [ ("ROCQ_WORKDIR", wd);
+          ("ROCQ_ENABLE_TOOLS", "build");
+          ("ROCQ_EXEMPLARS", "0") ]
+      session_exe
+  in
+  initialize s;
+  let r = call s ~name:"build" ~args:(`Assoc [ ("file", `String file) ]) in
+  check (contains r "4 hole(s)") (name ^ ": exactly four holes");
+  check (contains r "undefined_x") (name ^ ": broken statement b17 reported");
+  check (contains r "- a17_bad: proof fails")
+    (name ^ ": a17_bad checked (a17_two defined after the failed b17)");
+  check (contains r "undefined_y") (name ^ ": broken Definition d17 reported");
+  check (contains r "undefined_z") (name ^ ": broken statement b17p reported");
+  check (contains r "3 block(s) OK")
+    (name ^ ": a17_ok, a17_after and a17_last check");
+  check (not (contains r "a17_after")) (name ^ ": Lemma after a broken Definition not skipped");
+  check (not (contains r "a17_last")) (name ^ ": Lemma after a `Proof (term).` not skipped");
+  close s
+
 let () =
   a1 ();
   a2 ();
@@ -452,4 +582,7 @@ let () =
   a12 ();
   a13 ();
   a14 ();
+  a15 ();
+  a16 ();
+  a17 ();
   summary "suite A"
