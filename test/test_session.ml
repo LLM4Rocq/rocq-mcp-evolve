@@ -486,6 +486,42 @@ let a15 () =
   check (contains r6 "proving a15_lem") (name ^ ": opens the broken Lemma a15_lem by name");
   close s
 
+(* ---- A16 build with section `Let`s ----------------------------------- *)
+let a16 () =
+  let name = "A16 build with Let" in
+  (* like A15 for `build`: the broken `Let` a16_bad is reported by name and
+     Admitted, so the later broken Lemma a16_late is reported too and
+     a16_use (which uses a16_bad) still checks *)
+  let wd = tmpdir "sessA16" in
+  let file = Filename.concat wd "sec.v" in
+  write_file file
+    "Section S.\n\
+     Variable n : nat.\n\
+     Let a16_bad : n + 0 = n. Proof. reflexivity. Qed.\n\
+     Let a16_ok : 0 + n = n. Proof. reflexivity. Qed.\n\
+     Lemma a16_late : n + 0 + 0 = n. Proof. reflexivity. Qed.\n\
+     Lemma a16_use : n + 0 = n. Proof. exact a16_bad. Qed.\n\
+     End S.\n";
+  let s =
+    spawn_server
+      ~env:
+        [ ("ROCQ_WORKDIR", wd);
+          ("ROCQ_ENABLE_TOOLS", "build");
+          ("ROCQ_EXEMPLARS", "0") ]
+      session_exe
+  in
+  initialize s;
+  let r = call s ~name:"build" ~args:(`Assoc [ ("file", `String file) ]) in
+  check (contains r "2 hole(s)") (name ^ ": exactly two holes");
+  check (contains r "- a16_bad: proof fails")
+    (name ^ ": broken Let a16_bad reported by name");
+  check (contains r "Admitted — dependents still checked")
+    (name ^ ": a16_bad admitted so later blocks keep checking");
+  check (contains r "- a16_late: proof fails")
+    (name ^ ": the later broken Lemma a16_late is reported too");
+  check (contains r "2 block(s) OK") (name ^ ": a16_ok and a16_use check");
+  close s
+
 let () =
   a1 ();
   a2 ();
@@ -502,4 +538,5 @@ let () =
   a13 ();
   a14 ();
   a15 ();
+  a16 ();
   summary "suite A"

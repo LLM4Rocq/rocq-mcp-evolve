@@ -1765,15 +1765,14 @@ let build_tool =
           let text = really_input_string ic (in_channel_length ic) in
           close_in ic;
           let st0 = prover_base () in
-          let block_name t =
-            try
-              ignore (Str.search_forward lemma_re t 0);
-              let rest = Str.string_after t (Str.match_end ()) in
-              (try
-                 ignore (Str.search_forward ident_re rest 0);
-                 Str.matched_string rest
-               with Not_found -> truncate 40 t)
-            with Not_found -> truncate 40 t
+          (* a hole is named after the proof open in [st], else by the text *)
+          let block_name st t =
+            match D.proof_name st with Some n -> n | None -> truncate 40 t
+          in
+          let last_post st steps =
+            match List.rev steps with
+            | (x : D.exec_step) :: _ -> x.D.post
+            | [] -> st
           in
           let qed_re = Str.regexp "\\(Qed\\|Defined\\|Admitted\\|Abort\\)[ \\t]*\\." in
           let holes = ref [] in
@@ -1793,7 +1792,7 @@ let build_tool =
               match stop with
               | D.Done -> ()
               | D.Timeout_at { text = t; _ } ->
-                  holes := (block_name t, "timeout at `" ^ truncate 60 t ^ "`") :: !holes
+                  holes := (block_name (last_post st steps) t, "timeout at `" ^ truncate 60 t ^ "`") :: !holes
               | D.Parse_error { msg; loc } -> (
                   match loc with
                   | Some (_, e) when e < String.length src ->
@@ -1804,24 +1803,22 @@ let build_tool =
                   (* locate the failing block's statement among executed steps *)
                   let arr = Array.of_list steps in
                   let stmt_idx = ref (-1) in
-                  Array.iteri
-                    (fun i (x : D.exec_step) ->
-                      try
-                        ignore (Str.search_forward lemma_re x.D.text 0);
-                        if D.proof_open x.D.post then stmt_idx := i
-                      with Not_found -> ())
-                    arr;
+                  List.iteri
+                    (fun i n -> if n <> None then stmt_idx := i)
+                    (proof_starts st steps);
                   let after_err =
                     match loc with Some (_, e) -> e | None -> String.length src
                   in
-                  if !stmt_idx >= 0 && D.proof_open (if steps = [] then st else (arr.(Array.length arr - 1)).D.post)
+                  let last = last_post st steps in
+                  let name = block_name last et in
+                  if !stmt_idx >= 0 && D.proof_open last
                   then begin
                     let stmt = arr.(!stmt_idx) in
                     let pre =
                       if !stmt_idx = 0 then st else (arr.(!stmt_idx - 1)).D.post
                     in
                     holes :=
-                      (block_name stmt.D.text,
+                      (name,
                        Printf.sprintf "proof fails at `%s`: %s (Admitted — dependents still checked)"
                          (truncate 60 et) (truncate 200 msg))
                       :: !holes;
@@ -1841,14 +1838,12 @@ let build_tool =
                         in
                         if String.trim cont <> "" then go st' cont (iters + 1)
                     | _ ->
-                        holes := (block_name stmt.D.text, "(could not admit — later blocks may cascade)") :: !holes;
+                        holes := (name, "(could not admit — later blocks may cascade)") :: !holes;
                         skip_to_next_block st src after_err iters
                   end
                   else begin
-                    holes := (block_name et, truncate 200 msg) :: !holes;
-                    skip_to_next_block
-                      (if steps = [] then st else (arr.(Array.length arr - 1)).D.post)
-                      src after_err iters
+                    holes := (name, truncate 200 msg) :: !holes;
+                    skip_to_next_block last src after_err iters
                   end)
           and skip_to_next_block st src from iters =
             let rest = Str.string_after src from in
