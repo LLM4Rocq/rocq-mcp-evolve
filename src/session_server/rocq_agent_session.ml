@@ -1520,10 +1520,15 @@ let with_exemplars (t : M.tool) =
         | _ -> r) }
 
 
-let stmt_re_of name =
-  Str.regexp
-    ("\\(Theorem\\|Lemma\\|Fact\\|Corollary\\|Proposition\\|Goal\\)[ \\t\\n]+"
-    ^ Str.quote name ^ "\\([^A-Za-z0-9_']\\|$\\)")
+(* For each step (pre-state of the first one given): [Some name] when the step
+   STARTS a proof (none open before, one open after), whatever the keyword
+   (Lemma, Let, Remark, Example, Definition .. Proof., Instance, ...). *)
+let proof_starts pre (steps : D.exec_step list) =
+  snd
+    (List.fold_left_map
+       (fun pre (x : D.exec_step) ->
+         (x.D.post, if D.proof_open pre then None else D.proof_name x.D.post))
+       pre steps)
 
 let open_tool =
   {
@@ -1603,25 +1608,15 @@ let open_tool =
               | D.Error_at { loc; _ } when thm <> None && iters < 40 -> (
                   let target = match thm with Some n -> n | None -> "" in
                   let reached =
-                    List.exists
-                      (fun (x : D.exec_step) ->
-                        try
-                          ignore (Str.search_forward (stmt_re_of target) x.D.text 0);
-                          D.proof_open x.D.post
-                        with Not_found -> false)
-                      all
+                    List.mem (Some target) (proof_starts base0 all)
                   in
                   if reached then (all, D.Done)
                   else
                     let arr = Array.of_list steps in
                     let stmt_idx = ref (-1) in
-                    Array.iteri
-                      (fun i (x : D.exec_step) ->
-                        try
-                          ignore (Str.search_forward lemma_re x.D.text 0);
-                          if D.proof_open x.D.post then stmt_idx := i
-                        with Not_found -> ())
-                      arr;
+                    List.iteri
+                      (fun i n -> if n <> None then stmt_idx := i)
+                      (proof_starts st steps);
                     if !stmt_idx < 0 then (all, stop)
                     else
                       let stmt = arr.(!stmt_idx) in
@@ -1658,11 +1653,6 @@ let open_tool =
             in
             go base0 text [] 0
           in
-          let is_stmt_of name (x : D.exec_step) =
-            (try ignore (Str.search_forward (stmt_re_of name) x.D.text 0); true
-             with Not_found -> false)
-            && D.proof_open x.D.post
-          in
           let mk_prefix upto =
             let texts =
               List.filteri (fun i _ -> i <= upto) (List.map (fun (x : D.exec_step) -> x.D.text) steps)
@@ -1695,8 +1685,8 @@ let open_tool =
           | Some name -> (
               let idx = ref (-1) in
               List.iteri
-                (fun i x -> if !idx = -1 && is_stmt_of name x then idx := i)
-                steps;
+                (fun i n -> if !idx = -1 && n = Some name then idx := i)
+                (proof_starts base0 steps);
               if !idx = -1 then
                 M.text_result ~is_error:true
                   (Printf.sprintf

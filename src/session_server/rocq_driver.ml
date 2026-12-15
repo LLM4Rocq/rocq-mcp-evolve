@@ -227,6 +227,15 @@ let freeze () = Vernacstate.freeze_full_state ()
 let proof_open (st : Vernacstate.t) =
   st.Vernacstate.interp.Vernacstate.Interp.lemmas <> None
 
+(* name of the innermost open proof, if any *)
+let proof_name (st : Vernacstate.t) =
+  match st.Vernacstate.interp.Vernacstate.Interp.lemmas with
+  | None -> None
+  | Some stk ->
+      Some
+        (Names.Id.to_string
+           (Declare.Proof.get_name (Vernacstate.LemmaStack.get_top stk)))
+
 let n_goals (st : Vernacstate.t) =
   match st.Vernacstate.interp.Vernacstate.Interp.lemmas with
   | None -> 0
