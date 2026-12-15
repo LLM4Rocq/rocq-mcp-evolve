@@ -522,6 +522,51 @@ let a16 () =
   check (contains r "2 block(s) OK") (name ^ ": a16_ok and a16_use check");
   close s
 
+(* ---- A17 build resumes after a failed statement ---------------------- *)
+let a17 () =
+  let name = "A17 build after failed statements" in
+  (* when a STATEMENT (or any command outside a proof) fails, build skips
+     only the proof sentences left over from it (classified by Rocq) and
+     resumes at the next command: the correct Let, the Definition used
+     later and the Lemma right after a broken Definition are all checked *)
+  let wd = tmpdir "sessA17" in
+  let file = Filename.concat wd "sec.v" in
+  write_file file
+    "Section S.\n\
+     Variable n : nat.\n\
+     Lemma b17 : n + undefined_x = n.\n\
+     Proof. intros. reflexivity. Qed.\n\
+     Let a17_ok : 0 + n = n. Proof. reflexivity. Qed.\n\
+     Definition a17_two := 2.\n\
+     Lemma a17_bad : a17_two = 3. Proof. reflexivity. Qed.\n\
+     Definition d17 := undefined_y.\n\
+     Lemma a17_after : a17_two = 2. Proof. reflexivity. Qed.\n\
+     Lemma b17p : undefined_z = 0.\n\
+     Proof (eq_refl 0).\n\
+     Lemma a17_last : n + 0 = n. Proof. now rewrite <- plus_n_O. Qed.\n\
+     End S.\n";
+  let s =
+    spawn_server
+      ~env:
+        [ ("ROCQ_WORKDIR", wd);
+          ("ROCQ_ENABLE_TOOLS", "build");
+          ("ROCQ_EXEMPLARS", "0") ]
+      session_exe
+  in
+  initialize s;
+  let r = call s ~name:"build" ~args:(`Assoc [ ("file", `String file) ]) in
+  check (contains r "4 hole(s)") (name ^ ": exactly four holes");
+  check (contains r "undefined_x") (name ^ ": broken statement b17 reported");
+  check (contains r "- a17_bad: proof fails")
+    (name ^ ": a17_bad checked (a17_two defined after the failed b17)");
+  check (contains r "undefined_y") (name ^ ": broken Definition d17 reported");
+  check (contains r "undefined_z") (name ^ ": broken statement b17p reported");
+  check (contains r "3 block(s) OK")
+    (name ^ ": a17_ok, a17_after and a17_last check");
+  check (not (contains r "a17_after")) (name ^ ": Lemma after a broken Definition not skipped");
+  check (not (contains r "a17_last")) (name ^ ": Lemma after a `Proof (term).` not skipped");
+  close s
+
 let () =
   a1 ();
   a2 ();
@@ -539,4 +584,5 @@ let () =
   a14 ();
   a15 ();
   a16 ();
+  a17 ();
   summary "suite A"

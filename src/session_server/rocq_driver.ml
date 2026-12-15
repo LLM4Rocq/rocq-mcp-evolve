@@ -586,3 +586,34 @@ let exec_text ?cache ~(timeout_s : float) ~(qed_timeout_s : float)
   (match cache with Some _ -> check_cache_freshness () | None -> ());
   loop st (match cache with Some c -> !c | None -> []) []
 
+
+(* Offset in [src] of the first sentence that Rocq does not classify as a
+   proof step or a proof end (tactic, bullet, Proof., Qed., Admitted., ...),
+   parsed in proof mode from [st]; [String.length src] if there is none.
+   Nothing is executed. Used to skip the proof of a statement that failed.
+   After a parse error, scanning restarts at the end of the error. *)
+let rec skip_proof_steps (st : Vernacstate.t) (src : string) : int =
+  Vernacstate.unfreeze_full_state st;
+  let pm = Some (Synterp.get_default_proof_mode ()) in
+  let pa =
+    Procq.Parsable.make ~loc:(Loc.initial Loc.ToplevelInput)
+      (Gramlib.Stream.of_string src)
+  in
+  let rec loop () =
+    match Procq.Entry.parse (Pvernac.main_entry pm) pa with
+    | None -> String.length src
+    | Some vc -> (
+        match Vernac_classifier.classify_vernac vc with
+        | Vernacextend.VtProofStep _ | Vernacextend.VtQed _ -> loop ()
+        | _ -> (
+            match vc.CAst.loc with
+            | Some l -> fst (Loc.unloc l)
+            | None -> String.length src))
+    | exception e when CErrors.noncritical e -> (
+        let _, info = Exninfo.capture e in
+        match Option.map Loc.unloc (Loc.get_loc info) with
+        | Some (_, stop) when stop > 0 && stop < String.length src ->
+            stop + skip_proof_steps st (String.sub src stop (String.length src - stop))
+        | _ -> String.length src)
+  in
+  loop ()

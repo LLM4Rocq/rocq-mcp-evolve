@@ -1846,10 +1846,10 @@ let build_tool =
                     skip_to_next_block last src after_err iters
                   end)
           and skip_to_next_block st src from iters =
+            (* resume after the proof steps left over from the failure *)
             let rest = Str.string_after src from in
-            match Str.search_forward lemma_re rest 0 with
-            | i -> go st (Str.string_after rest i) (iters + 1)
-            | exception Not_found -> ()
+            let rest = Str.string_after rest (D.skip_proof_steps st rest) in
+            if String.trim rest <> "" then go st rest (iters + 1)
           in
           go st0 text 0;
           let hs = List.rev !holes in
