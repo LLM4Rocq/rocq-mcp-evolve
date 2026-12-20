@@ -71,6 +71,9 @@ ROCQ_TASK_FILE=<fixture copy in tmpdir>, ROCQ_WORKDIR=<tmpdir>.
   "Search (_ + 0)." (query) → response non-empty; rollback {count:1} →
   "rolled back 1"; then state → "committed proof: (nothing committed yet)"
   AND the candidate (after later completion) must never contain "Search".
+  Right after the query, step "Check n. simpl. Print nat." → "1
+  sentence(s) committed (+2 query(ies) run, not committed)", and
+  rollback {count:1} → "1 remain committed": step and rollback agree.
 - A7 env-v2 Require rejection: on F2 with ROCQ_ENV_V2=1: step
   "Require Import Lia." → response contains "Require is not allowed";
   nothing committed (state shows nothing committed).

@@ -33,10 +33,10 @@ See [MCP configuration](CONFIGURATION.md) for client setup, timeouts and proof-s
 | `open{file, theorem?}` | Opens a `.v` file and starts (or restarts) a session on a theorem or on the trailing open goal.     |
 | `build{file}`          | Diagnoses a whole file in one call: all broken proofs at once.                                      |
 | `check{script}`        | Submits a complete proof in one call; on failure the agent stands at the failing sentence.          |
-| `step{text}`           | Executes sentences incrementally; each success is committed, the first failure is reported.         |
+| `step{text}`           | Executes sentences incrementally; each success is committed (queries are not), the first failure is reported. |
 | `try{candidates}`      | Tests up to 8 candidate scripts speculatively; the first full success is committed.                 |
 | `auto_close{}`         | Runs the standard finisher portfolio (`lia`, `lra`, `nra`, `nia`, `ring`, ...) on the current goal. |
-| `rollback{count}`      | Undoes the last N committed sentences.                                                              |
+| `rollback{count}`      | Undoes the last N committed sentences (queries are not counted).                                    |
 | `state{}`              | Re-renders the open goals and the committed proof.                                                  |
 
 Every tool response carries information from the prover at no extra turn: error hints rewrite common mistakes into the Rocq form, unknown references come with the nearest existing lemma names, and `auto_close` asserts auxiliary facts before retrying the nonlinear finishers.
