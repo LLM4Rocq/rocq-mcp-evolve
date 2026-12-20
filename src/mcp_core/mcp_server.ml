@@ -80,6 +80,30 @@ let content_text_of blocks =
          match JU.member "text" b with `String s -> Some s | _ -> None)
   |> String.concat "\n"
 
+(* Arguments not declared in the tool's input_schema are refused before the
+   handler runs: a misspelt name (rollback {"n": 6}) must not be silently
+   ignored and replaced by a default. *)
+let unknown_args_error t args =
+  let declared =
+    match JU.member "properties" t.input_schema with
+    | `Assoc l -> List.map fst l
+    | _ -> []
+  in
+  let unknown =
+    match args with
+    | `Assoc l -> List.filter (fun k -> not (List.mem k declared)) (List.map fst l)
+    | _ -> []
+  in
+  if unknown = [] then None
+  else
+    Some
+      (Printf.sprintf "unknown argument%s %s for %s; %s"
+         (if List.length unknown > 1 then "s" else "")
+         (String.concat ", " (List.map (Printf.sprintf "`%s`") unknown))
+         t.name
+         (if declared = [] then "it takes no arguments"
+          else "expected: " ^ String.concat ", " declared))
+
 let handle_tools_call tools id params =
   let name = JU.member "name" params |> JU.to_string_option |> Option.value ~default:"" in
   let args = match JU.member "arguments" params with `Null -> `Assoc [] | a -> a in
@@ -88,7 +112,10 @@ let handle_tools_call tools id params =
   | Some t ->
       let t0 = Unix.gettimeofday () in
       let r =
-        try t.handler args with
+        try
+          Option.iter failwith (unknown_args_error t args);
+          t.handler args
+        with
         | Failure m ->
             (* Failure messages are crafted for the agent — surface them
                verbatim, without the exception-printer wrapper *)
