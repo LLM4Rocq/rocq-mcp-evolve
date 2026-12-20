@@ -144,6 +144,24 @@ let a6 () =
   check (String.trim rq <> "") "A6 rollback+query: query response non-empty";
   let rb = call s ~name:"rollback" ~args:(`Assoc [ ("count", `Int 1) ]) in
   check (contains rb "rolled back 1") "A6 rollback+query: rolled back 1";
+  (* regression: rollback {"n":"6"} was read as the default count 1 and
+     undid one sentence; unknown arguments and non-integer counts are now
+     refused and change nothing *)
+  ignore (step s "intros n. idtac. idtac.");
+  let rb = call s ~name:"rollback" ~args:(`Assoc [ ("n", `String "6") ]) in
+  check (contains rb "unknown argument `n` for rollback; expected: count")
+    "A6 rollback+query: unknown argument n refused";
+  let r = call s ~name:"step" ~args:(`Assoc [ ("txt", `String "idtac.") ]) in
+  check (contains r "unknown argument `txt` for step; expected: text")
+    "A6 rollback+query: unknown argument on step refused";
+  let rb = call s ~name:"rollback" ~args:(`Assoc [ ("count", `String "3") ]) in
+  check (contains rb "`count` must be a positive integer, got \"3\"")
+    "A6 rollback+query: string count refused";
+  let st = call s ~name:"state" ~args:(`Assoc []) in
+  check (contains st "committed proof: intros n. idtac. idtac.\n")
+    "A6 rollback+query: refused calls changed nothing";
+  let rb = call s ~name:"rollback" ~args:(`Assoc [ ("count", `Int 3) ]) in
+  check (contains rb "rolled back 3") "A6 rollback+query: count 3 rolls back 3";
   let st = call s ~name:"state" ~args:(`Assoc []) in
   check (contains st "committed proof: (nothing committed yet)")
     "A6 rollback+query: nothing committed after rollback";

@@ -69,7 +69,12 @@ ROCQ_TASK_FILE=<fixture copy in tmpdir>, ROCQ_WORKDIR=<tmpdir>.
   "assert (0 <=".
 - A6 rollback + query non-commit: on F2, step "intros n."; step
   "Search (_ + 0)." (query) → response non-empty; rollback {count:1} →
-  "rolled back 1"; then state → "committed proof: (nothing committed yet)"
+  "rolled back 1"; step "intros n. idtac. idtac."; (regression: rollback
+  {n:"6"} silently undid 1 sentence) rollback {n:"6"} → "unknown argument
+  `n` for rollback; expected: count"; step {txt:...} → "unknown argument
+  `txt` for step"; rollback {count:"3"} → "`count` must be a positive
+  integer"; state → still "intros n. idtac. idtac."; rollback {count:3} →
+  "rolled back 3"; then state → "committed proof: (nothing committed yet)"
   AND the candidate (after later completion) must never contain "Search".
 - A7 env-v2 Require rejection: on F2 with ROCQ_ENV_V2=1: step
   "Require Import Lia." → response contains "Require is not allowed";

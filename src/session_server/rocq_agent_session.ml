@@ -32,6 +32,17 @@ let getenv_f name default =
   | Some s -> (try float_of_string s with _ -> default)
   | None -> default
 
+(* Optional positive integer argument [key] of a tool call: absent gives
+   [default]; any other value (string, float, 0) is an error rather than a
+   silent fallback to [default]. *)
+let pos_int_arg args key ~default =
+  match JU.member key args with
+  | `Null -> Ok default
+  | `Int n when n > 0 -> Ok n
+  | v ->
+      Error (Printf.sprintf "`%s` must be a positive integer, got %s" key
+               (Yojson.Safe.to_string v))
+
 let step_timeout = lazy (getenv_f "ROCQ_STEP_TIMEOUT" 10.)
 let qed_timeout = lazy (getenv_f "ROCQ_QED_TIMEOUT" 60.)
 
@@ -776,20 +787,20 @@ let rollback_tool : M.tool =
     handler =
       (fun args ->
         let s = get_session () in
-        let count =
-          match JU.member "count" args with `Int n when n > 0 -> n | _ -> 1
-        in
-        let rec drop n l = if n <= 0 then l else match l with [] -> [] | _ :: t -> drop (n - 1) t in
-        let before = List.length s.committed in
-        s.committed <- drop count s.committed;
-        s.complete <- false;
-        let dropped = before - List.length s.committed in
-        let now = cur_state s in
-        Vernacstate.unfreeze_full_state now;
-        M.text_result
-          (Printf.sprintf "rolled back %d sentence(s). %d remain committed.\n%s"
-             dropped (List.length s.committed) (goals_block now))
-          ~log:[ ("rolled_back", `Int dropped) ]);
+        match pos_int_arg args "count" ~default:1 with
+        | Error msg -> M.text_result ~is_error:true msg
+        | Ok count ->
+            let rec drop n l = if n <= 0 then l else match l with [] -> [] | _ :: t -> drop (n - 1) t in
+            let before = List.length s.committed in
+            s.committed <- drop count s.committed;
+            s.complete <- false;
+            let dropped = before - List.length s.committed in
+            let now = cur_state s in
+            Vernacstate.unfreeze_full_state now;
+            M.text_result
+              (Printf.sprintf "rolled back %d sentence(s). %d remain committed.\n%s"
+                 dropped (List.length s.committed) (goals_block now))
+              ~log:[ ("rolled_back", `Int dropped) ]);
   }
 
 let try_timeout = lazy (getenv_f "ROCQ_TRY_TIMEOUT" 5.)
@@ -975,11 +986,10 @@ let search_tool : M.tool =
     handler =
       (fun args ->
         let s = get_session () in
-        match JU.member "query" args with
-        | `String q ->
-            let limit =
-              match JU.member "limit" args with `Int n when n > 0 -> min n 50 | _ -> 10
-            in
+        match (JU.member "query" args, pos_int_arg args "limit" ~default:10) with
+        | `String _, Error msg -> M.text_result ~is_error:true msg
+        | `String q, Ok limit ->
+            let limit = min limit 50 in
             let q = String.trim q in
             let q =
               (* tolerate agents passing a full command *)
