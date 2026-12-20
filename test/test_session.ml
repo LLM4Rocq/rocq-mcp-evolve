@@ -142,6 +142,14 @@ let a6 () =
   ignore (step s "intros n.");
   let rq = step s "Search (_ + 0)." in
   check (String.trim rq <> "") "A6 rollback+query: query response non-empty";
+  (* the count reported by step is the count rollback undoes: queries are
+     not counted as committed (was "3 sentence(s) committed" here) *)
+  let rm = step s "Check n. simpl. Print nat." in
+  check (contains rm "ok: 1 sentence(s) committed (+2 query(ies) run, not committed)")
+    "A6 rollback+query: queries not counted as committed";
+  let rb = call s ~name:"rollback" ~args:(`Assoc [ ("count", `Int 1) ]) in
+  check (contains rb "rolled back 1 sentence(s). 1 remain committed")
+    "A6 rollback+query: rollback undoes the counted sentence";
   let rb = call s ~name:"rollback" ~args:(`Assoc [ ("count", `Int 1) ]) in
   check (contains rb "rolled back 1") "A6 rollback+query: rolled back 1";
   let st = call s ~name:"state" ~args:(`Assoc []) in

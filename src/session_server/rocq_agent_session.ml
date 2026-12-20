@@ -55,6 +55,14 @@ let session : session option ref = ref None
 let cur_state s =
   match s.committed with (_, st) :: _ -> st | [] -> s.base
 
+(* "N sentence(s) committed" for the steps of one call. Queries
+   (Search/Check/Print/...) run but are never committed, so they are counted
+   apart: the agent sizes `rollback {count}` from these numbers. *)
+let committed_count (steps : D.exec_step list) =
+  let q = List.length (List.filter (fun (x : D.exec_step) -> x.is_query) steps) in
+  Printf.sprintf "%d sentence(s) committed%s" (List.length steps - q)
+    (if q = 0 then "" else Printf.sprintf " (+%d query(ies) run, not committed)" q)
+
 (* Lazy one-time startup: init prover, execute the task prefix. The prover
    initializes once per process (load paths fixed at init); sessions can be
    (re)created from any prefix text via make_session — used by both the
@@ -660,7 +668,9 @@ let step_tool : M.tool =
       "Execute one or more Rocq sentences in the live proof session (tactics \
        like `intros.` `nra.`, structure like `Proof.` `Qed.`, or queries like \
        `Search (_ + _)%R.` `Check Rmult_le_compat.`). Sentences run in order; \
-       each success is committed permanently. On the first failure execution \
+       each successful tactic or command is committed permanently, while \
+       queries only print and are not committed (nor counted by `rollback`). \
+       On the first failure execution \
        stops: earlier sentences of this call STAY committed, the error is \
        reported, and the goal state shown is the one after the last success. \
        End the proof with `Qed.`";
@@ -702,6 +712,7 @@ let step_tool : M.tool =
                     s.committed <- (st.text, st.post) :: s.committed)
                 steps;
               let n_ok = List.length steps in
+              let ncom = committed_count steps in
               let all_msgs =
                 List.concat_map (fun (x : D.exec_step) -> x.msgs) steps
               in
@@ -714,31 +725,31 @@ let step_tool : M.tool =
                     if s.complete && n_ok > 0 then begin
                       s.complete <- true;
                       write_candidate s;
-                      Printf.sprintf "%sok: %d sentence(s) committed.\n%s"
-                        (fmt_msgs all_msgs) n_ok (complete_msg s)
+                      Printf.sprintf "%sok: %s.\n%s"
+                        (fmt_msgs all_msgs) ncom (complete_msg s)
                     end
                     else
-                      Printf.sprintf "%sok: %d sentence(s) committed.\n%s"
-                        (fmt_msgs all_msgs) n_ok (goals_block ~prev:st now)
+                      Printf.sprintf "%sok: %s.\n%s"
+                        (fmt_msgs all_msgs) ncom (goals_block ~prev:st now)
                 | D.Error_at { text; msg; loc = _; msgs } ->
                     with_suggestions now
                       (with_hint ~sentence:text ~msg
                          (Printf.sprintf
-                            "%s%d sentence(s) committed, then ERROR at `%s`:\n%s\n\n\
+                            "%s%s, then ERROR at `%s`:\n%s\n\n\
                              state unchanged since last success:\n%s"
                             (fmt_msgs (all_msgs @ msgs))
-                            n_ok (String.trim text) msg (goals_block ~prev:st now)))
+                            ncom (String.trim text) msg (goals_block ~prev:st now)))
                 | D.Timeout_at { text; timeout_s } ->
                     Printf.sprintf
-                      "%s%d sentence(s) committed, then TIMEOUT (>%gs) at `%s` \
+                      "%s%s, then TIMEOUT (>%gs) at `%s` \
                        — this tactic is too slow here; try something else.\n%s"
-                      (fmt_msgs all_msgs) n_ok timeout_s (String.trim text)
+                      (fmt_msgs all_msgs) ncom timeout_s (String.trim text)
                       (goals_block ~prev:st now)
                 | D.Parse_error { msg; _ } ->
                     with_hint ~sentence:text ~msg
                       (Printf.sprintf
-                         "%s%d sentence(s) committed, then SYNTAX ERROR:\n%s"
-                         (fmt_msgs all_msgs) n_ok msg)
+                         "%s%s, then SYNTAX ERROR:\n%s"
+                         (fmt_msgs all_msgs) ncom msg)
               in
               let stop_kind =
                 match stop with
@@ -761,8 +772,8 @@ let rollback_tool : M.tool =
   {
     name = "rollback";
     description =
-      "Undo the last N committed sentences and show the goal state you are \
-       back to.";
+      "Undo the last N committed sentences (queries are never committed, so \
+       they do not count) and show the goal state you are back to.";
     input_schema =
       `Assoc
         [ ("type", `String "object");
@@ -1209,28 +1220,29 @@ let check_tool : M.tool =
               ignore (try_auto_qed s);
               let now = cur_state s in
               let n_ok = List.length steps in
+              let ncom = committed_count steps in
               let body =
                 match stop with
                 | D.Done when s.complete && n_ok > 0 ->
                     complete_msg s
                 | D.Done ->
                     Printf.sprintf
-                      "script accepted but the proof is not closed (%d \
-                       sentence(s) committed).\n%s" n_ok (goals_block now)
+                      "script accepted but the proof is not closed (%s).\n%s"
+                      ncom (goals_block now)
                 | D.Error_at { text = etext; msg; _ } ->
                     with_suggestions now
                       (with_hint ~sentence:etext ~msg
                          (Printf.sprintf
-                            "%d sentence(s) committed, then ERROR at `%s`:\n%s\n\nyou are now AT that point in the proof — repair from here (step/try/auto_close) or rollback and resubmit:\n%s"
-                            n_ok (String.trim etext) msg (goals_block now)))
+                            "%s, then ERROR at `%s`:\n%s\n\nyou are now AT that point in the proof — repair from here (step/try/auto_close) or rollback and resubmit:\n%s"
+                            ncom (String.trim etext) msg (goals_block now)))
                 | D.Timeout_at { text = etext; timeout_s } ->
                     Printf.sprintf
-                      "%d sentence(s) committed, then TIMEOUT (>%gs) at `%s`.\n%s"
-                      n_ok timeout_s (String.trim etext) (goals_block now)
+                      "%s, then TIMEOUT (>%gs) at `%s`.\n%s"
+                      ncom timeout_s (String.trim etext) (goals_block now)
                 | D.Parse_error { msg; _ } ->
                     with_hint ~sentence:text ~msg
-                      (Printf.sprintf "%d sentence(s) committed, then SYNTAX ERROR:\n%s"
-                         n_ok msg)
+                      (Printf.sprintf "%s, then SYNTAX ERROR:\n%s"
+                         ncom msg)
               in
               M.text_result body
                 ~log:
